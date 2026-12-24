@@ -1,0 +1,10 @@
+# 서버 이미지용(실행에 필요한 것만). 학습·테스트는 requirements.txt
+fastapi==0.162.5
+openpyxl==3.1.5
+defusedxml==0.7.1
+uvicorn==0.54.0
+lightgbm==4.7.0
+numpy==2.2.6
+pandas==2.3.3
+pyproj==3.7.1
+scipy==1.15.3

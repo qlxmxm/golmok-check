@@ -1,0 +1,13 @@
+# 필요한 것만 보낸다
+**
+!backend/app/**
+!backend/requirements-server.txt
+!pipeline/*.py
+!pipeline/industries.csv
+!frontend/package.json
+!frontend/package-lock.json
+!frontend/index.html
+!frontend/vite.config.js
+!frontend/src/**
+!deploy/nginx.conf
+**/__pycache__

@@ -1,0 +1,6 @@
+-r ../pipeline/requirements.txt
+fastapi
+uvicorn
+httpx
+openpyxl
+defusedxml

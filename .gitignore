@@ -1,0 +1,31 @@
+# 비밀값
+.env
+.env.*
+!.env.example
+
+# 원본·가공 데이터와 모델 파일
+data/*
+!data/.gitkeep
+models/*
+!models/.gitkeep
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Node
+node_modules/
+dist/
+
+# 기타
+*.log
+.DS_Store
+Thumbs.db
+
+# 개인 작업 메모 (컴퓨터에만 둔다)
+CLAUDE.md
+docs/watsonx_plan.md

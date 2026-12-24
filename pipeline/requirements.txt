@@ -1,0 +1,8 @@
+pandas
+pyproj
+truststore
+scipy
+pytest
+scikit-learn
+lightgbm
+pyshp
