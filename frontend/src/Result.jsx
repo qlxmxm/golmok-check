@@ -1,3 +1,5 @@
+import { useQuery } from '@tanstack/react-query'
+import { getAiGuide } from './api.js'
 import { useEffect, useRef } from 'react'
 import TradeArea from './TradeArea.jsx'
 
@@ -22,6 +24,28 @@ export function Grade({ data }) {
   if (data.status !== 'graded') return <h2>{TITLES[data.status]}</h2>
   const [icon, tone] = GRADES[data.grade]
   return <p className={`grade ${tone}`}><span aria-hidden="true">{icon}</span> {data.grade}</p>
+}
+
+// AI 가 검색한 자료만 읽고 쓴 설명. 자료마다 출처를 붙인다
+function AiAdvice({ items }) {
+  return (
+    <section>
+      <h3>계약 전에 확인할 점 <span className="ai-tag">AI</span></h3>
+      <p className="muted"><small>AI가 관련 자료를 찾아 정리했어요. 틀릴 수 있으니 출처를 확인하세요.</small></p>
+      <ul className="checks">
+        {items.map((c) => (
+          <li key={c.title + c.text}>
+            <div>{c.text}</div>
+            <small>
+              근거: {c.title} · {c.source?.url
+                ? <a href={c.source.url} target="_blank" rel="noreferrer">{c.source.name}</a>
+                : (c.source?.name ?? '일반 확인 항목')}
+            </small>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
 }
 
 function Checkpoints({ items }) {
@@ -95,7 +119,15 @@ function Reasons({ reasons, lines }) {
   )
 }
 
-export default function Result({ data }) {
+export default function Result({ data, request }) {
+  // 결과를 먼저 보여 주고, AI 설명은 도착하면 바꿔 넣는다. 실패하면 기본 문장 그대로
+  const ai = useQuery({
+    queryKey: ['guide', request],
+    queryFn: () => getAiGuide(request),
+    enabled: data.status === 'graded' && !!request,
+    staleTime: Infinity,
+    retry: false,
+  }).data?.ai
   const card = useRef(null)
   // 좁은 화면에서는 결과가 지도 아래에 있어 보이지 않으므로 결과로 이동한다
   useEffect(() => {
@@ -105,7 +137,12 @@ export default function Result({ data }) {
     <div className="card" aria-live="polite" ref={card}>
       <p className="muted">{data.industry}{data.location && ` · ${data.location.gu ?? ''} (${data.location.accuracy})`}</p>
       <Grade data={data} />
-      {data.guide && data.status === 'graded' && <p className="summary">{data.guide.summary}</p>}
+      {data.guide && data.status === 'graded' && (
+        <p className="summary">
+          {ai ? ai.summary : data.guide.summary}
+          {ai && <span className="ai-tag">AI 요약</span>}
+        </p>
+      )}
       {data.sample_count != null && (
         <p>
           근거 표본: 반경 1km에서 2015~2023년에 문을 연 같은 업종 <b>{data.sample_count}곳</b>
@@ -144,7 +181,8 @@ export default function Result({ data }) {
         </section>
       )}
       {data.trade_area && <TradeArea area={data.trade_area} tableOnly={data.status === 'graded'} />}
-      {data.guide?.checkpoints.length > 0 && <Checkpoints items={data.guide.checkpoints} />}
+      {ai ? <AiAdvice items={ai.advice} />
+        : data.guide?.checkpoints.length > 0 && <Checkpoints items={data.guide.checkpoints} />}
       <p className="disclaimer">{data.disclaimer}</p>
       <p className="muted">데이터 기준일 {data.data_as_of} · 출처: 서울 열린데이터광장 인허가·상권분석 정보</p>
     </div>

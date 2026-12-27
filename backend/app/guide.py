@@ -1,10 +1,9 @@
 """안내 문장. 등급·숫자는 모델과 코드가 정하고, 여기서는 그 결과를 말로 옮긴다.
 
-문장을 만드는 것(writer)은 나중에 LLM 으로 바꿀 수 있다. writer 가 없거나 검증에 걸리면 템플릿을 쓴다.
-'확인할 점'은 LLM 이 쓰지 않고, 출처를 확인해 둔 지식 조각(knowledge.json)에서 규칙으로 고른다.
+여기는 AI 없이 만드는 기본 문장이다(템플릿 + 규칙으로 고른 지식 조각). AI 설명은 rag.py 가 만들고,
+그 글의 검증(problems)도 여기 규칙을 쓴다.
 """
 import json
-import logging
 import re
 from pathlib import Path
 
@@ -69,37 +68,28 @@ def template(result):
 
 
 def numbers(value):
-    return set(NUMBER.findall(json.dumps(value, ensure_ascii=False)))
+    """글에 나오는 숫자. '22,768' 과 22768 을 같게 본다."""
+    text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+    return set(NUMBER.findall(re.sub(r"(?<=\d),(?=\d{3})", "", text)))
 
 
-def problems(text, result):
-    """LLM 이 쓴 문장을 쓰면 안 되는 이유. 비어 있으면 통과."""
+def problems(text, result, evidence=""):
+    """LLM 이 쓴 문장을 쓰면 안 되는 이유. 비어 있으면 통과. evidence 는 근거로 준 자료 문장."""
     found = []
     if m := FORBIDDEN.search(text):
         found.append(f"금지 표현: {m[0]}")
-    # 결과에 있는 숫자만 말할 수 있다 ('반경 1km'의 1 포함)
-    allowed = numbers([result["industry"], result["reasons"], result["nearby"], result["sample_count"]]) | {"1", "300"}
-    if extra := set(NUMBER.findall(text)) - allowed:
+    # 결과와 근거 자료에 있는 숫자만 말할 수 있다 ('1km', '3년', '300m' 포함)
+    allowed = numbers([result["industry"], result["reasons"], result["nearby"], result["sample_count"],
+                       result.get("industry_record"), evidence]) | {"1", "3", "300"}
+    if extra := numbers(text) - allowed:
         found.append(f"결과에 없는 숫자: {', '.join(sorted(extra))}")
     if any(g != result["grade"] for g in GRADE_CLAIM.findall(text)):
         found.append("결과와 다른 등급")
     return found
 
 
-def make_guide(result, writer=None):
-    text, by = template(result), "template"
-    if writer and result["status"] == "graded":
-        try:
-            draft = writer(result)
-            lines = [draft["summary"], *draft["reasons"]]
-            ok = (len(draft["reasons"]) == len(result["reasons"])
-                  and all(isinstance(s, str) and 0 < len(s) <= 200 for s in lines)
-                  and not any(problems(s, result) for s in lines))
-            if ok:
-                text, by = {"summary": draft["summary"], "reasons": list(draft["reasons"])}, "llm"
-        except Exception:  # 호출 실패·형식 오류는 템플릿으로 대신한다
-            logging.getLogger(__name__).warning("안내 문장 생성 실패", exc_info=True)
-    return {**text, "checkpoints": checkpoints(result), "generated_by": by}
+def make_guide(result):
+    return {**template(result), "checkpoints": checkpoints(result), "generated_by": "template"}
 
 
 def batch_summary(rows):

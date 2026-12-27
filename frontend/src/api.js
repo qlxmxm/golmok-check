@@ -19,6 +19,9 @@ export const evaluate = (body) =>
     body: JSON.stringify(body),
   })
 
+export const getAiGuide = (body) =>
+  request('/guide', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+
 export const evaluateFile = ({ file, industry }) =>
   request(`/batch?industry=${encodeURIComponent(industry)}`, {
     method: 'POST',

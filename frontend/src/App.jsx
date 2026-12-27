@@ -43,7 +43,7 @@ export default function App() {
   return (
     <main>
       <header>
-        <h1>골목길잡이</h1>
+        <h1>골목체크</h1>
         <p className="muted">서울에서 가게를 열기 전에, 비슷한 점포들의 폐업 이력을 참고해 보세요.</p>
       </header>
       <nav className="tabs">
@@ -91,7 +91,7 @@ export default function App() {
             center={result.data?.location}
             onPick={(p) => { change(setPoint)(p); setAddress('') }}
           />
-          {result.data && <Result data={result.data} />}
+          {result.data && <Result data={result.data} request={result.variables} />}
           {result.data && !['unidentified', 'mall'].includes(result.data.status) && (
             <Compare key={result.submittedAt} industries={industries.data ?? []}
               base={result.variables} data={result.data} />

@@ -11,6 +11,15 @@ services:
     build: { context: ., dockerfile: backend/Dockerfile }
     volumes:
       - ./models:/srv/models:ro
+    # AI 설명(선택). 값은 .env 에서 읽고, 없으면 AI 없이 동작한다
+    environment:
+      - LLM_ENABLED=${LLM_ENABLED:-false}
+      - LLM_DAILY_LIMIT=${LLM_DAILY_LIMIT:-50}
+      - WATSONX_API_KEY=${WATSONX_API_KEY:-}
+      - WATSONX_PROJECT_ID=${WATSONX_PROJECT_ID:-}
+      - WATSONX_URL=${WATSONX_URL:-}
+      - WATSONX_CHAT_MODEL=${WATSONX_CHAT_MODEL:-}
+      - WATSONX_EMBED_MODEL=${WATSONX_EMBED_MODEL:-}
     restart: unless-stopped
     logging: *logging
     healthcheck:

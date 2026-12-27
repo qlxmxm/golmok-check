@@ -86,7 +86,7 @@ export default function Batch({ industries }) {
         </label>
         <p className="muted">
           열 이름: 이름, 주소(지번·도로명) 또는 위도·경도, 업종. 최대 50행.{' '}
-          <a href={SAMPLE_URL} download="골목길잡이_예시.csv">예시 파일 받기</a>
+          <a href={SAMPLE_URL} download="골목체크_예시.csv">예시 파일 받기</a>
         </p>
         <p className="muted">올린 파일은 저장하지 않고, 평가한 뒤 바로 버려요.</p>
         <button disabled={!file || run.isPending}>{run.isPending ? '확인하는 중…' : '한 번에 평가하기'}</button>

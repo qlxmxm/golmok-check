@@ -9,6 +9,8 @@ from .areas import Areas
 from .batch import MAX_BYTES, BatchError, evaluate_file
 from .guide import batch_summary, make_guide
 from .heatmap import STEP_LAT, STEP_LON, heatmap
+from .llm import Watsonx
+from .rag import Advisor
 from .service import DISCLAIMER, ROOT, Evaluator
 
 AREAS = ROOT / "models" / "areas.npz"
@@ -33,15 +35,17 @@ class EvaluateRequest(LocationRequest):
     area: float | None = Field(None, gt=0, le=10000, description="면적(㎡), 선택")
 
 
-def create_app(load=Evaluator):
+def create_app(load=Evaluator, ai=Watsonx.from_env):
     @asynccontextmanager
     async def lifespan(app):
         app.state.evaluator = load()
         app.state.areas = Areas(AREAS) if AREAS.exists() else None  # 없으면 상권 통계만 빠진다
         app.state.evaluator.areas = app.state.areas
+        client = ai()
+        app.state.advisor = Advisor(client) if client else None
         yield
 
-    app = FastAPI(title="골목길잡이 API", lifespan=lifespan)
+    app = FastAPI(title="골목체크 API", lifespan=lifespan)
 
     @app.get("/health")
     def health(request: Request):
@@ -65,6 +69,15 @@ def create_app(load=Evaluator):
         if areas and result["status"] in ("graded", "stats_only", "insufficient"):
             trade = areas.report(result["location"], body.industry)
         return {**result, "guide": make_guide(result), "trade_area": trade}
+
+    # AI 설명은 따로 부른다. 결과는 먼저 보여 주고, 서버가 다시 계산한 값만 AI 에 보낸다.
+    @app.post("/guide")
+    def guide(body: EvaluateRequest, request: Request):
+        ev, advisor = request.app.state.evaluator, request.app.state.advisor
+        if body.industry not in ev.industries:
+            raise HTTPException(404, "알 수 없는 업종이에요")
+        answer = advisor.explain(ev, ev.evaluate(**body.model_dump())) if advisor else None
+        return {"ai": answer}
 
     @app.post("/address")
     def address(body: LocationRequest, request: Request):
