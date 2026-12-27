@@ -1,6 +1,6 @@
 # 배포
 
-AWS EC2(시드니, t3.micro, Ubuntu 24.04, 저장 20GB)에서 실행 중(2026-12-28 확인). 자동 배포는 아직 없다.
+AWS EC2(시드니, t3.micro, Ubuntu 24.04, 저장 20GB)에서 실행 중(2026-12-28 확인). 
 
 ## 서버 만들기
 
@@ -9,7 +9,14 @@ AWS EC2(시드니, t3.micro, Ubuntu 24.04, 저장 20GB)에서 실행 중(2026-12
 3. `scp` 로 `models/` 의 네 파일을 `golmok-check/models/` 에 복사한다.
 4. 서버에서 `cd golmok-check && docker compose up -d --build`.
 
-코드를 바꾸면 지금은 서버에서 `git pull && docker compose up -d --build` 를 직접 실행한다.
+## 자동 배포
+
+`main` 에 push → GitHub Actions(`.github/workflows/ci.yml`)가 테스트·빌드 → 서버가 2분마다 확인해서 통과한 커밋만 반영한다.
+새 버전이 뜨지 않으면 이전 버전으로 되돌린다. SSH 를 외부에 열거나 GitHub 에 비밀값을 둘 필요가 없다.
+
+- 설치(서버에서 한 번): `sudo bash deploy/install-auto-deploy.sh`
+- 기록 보기: `journalctl -u golmok-deploy -n 50`
+- 모델 파일은 자동으로 바뀌지 않는다. 다시 학습하면 `scp` 로 복사하고 `docker compose restart backend`.
 
 ## 구성
 
@@ -48,5 +55,4 @@ docker compose down              # 끄기
 ## 남은 일
 
 1. 도메인과 HTTPS (지금은 HTTP 만)
-2. GitHub Actions 자동 배포
-3. 지도 타일(OpenStreetMap) 이용 정책 확인
+2. 지도 타일(OpenStreetMap) 이용 정책 확인
