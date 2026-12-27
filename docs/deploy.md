@@ -1,6 +1,15 @@
-# 배포 (준비 상태)
+# 배포
 
-PC 의 Docker 에서 확인함. AWS·GitHub 연결은 아직 하지 않았다.
+AWS EC2(시드니, t3.micro, Ubuntu 24.04, 저장 20GB)에서 실행 중(2026-12-28 확인). 자동 배포는 아직 없다.
+
+## 서버 만들기
+
+1. AWS Budgets 알림부터 만든다.
+2. 인스턴스를 만들 때 '사용자 데이터'에 `deploy/ec2-setup.sh` 를 붙여넣는다. SSH 는 내 IP, HTTP 는 전체 허용.
+3. `scp` 로 `models/` 의 네 파일을 `golmok-check/models/` 에 복사한다.
+4. 서버에서 `cd golmok-check && docker compose up -d --build`.
+
+코드를 바꾸면 지금은 서버에서 `git pull && docker compose up -d --build` 를 직접 실행한다.
 
 ## 구성
 
@@ -19,7 +28,7 @@ python pipeline/bundle.py      # 서비스 데이터 → models/serving.npz
 python pipeline/areas.py       # 상권 통계 → models/areas.npz (없으면 상권 통계만 빠짐)
 ```
 
-서버에는 `models/` 의 세 파일만 있으면 된다. 저장소와 Docker 이미지에는 넣지 않는다.
+서버에는 `models/` 의 네 파일만 있으면 된다. 저장소와 Docker 이미지에는 넣지 않는다.
 데이터를 갱신하면 `clean.py` 부터 다시 실행하고 `bundle.py` 를 빼먹지 않는다.
 
 ## 실행
@@ -38,8 +47,6 @@ docker compose down              # 끄기
 
 ## 남은 일
 
-1. GitHub 저장소 생성, 올리기 전에 `.gitignore` 로 빠지는 파일 확인
-2. AWS: Budgets 알림 → EC2 → Docker 설치 → `models/` 복사(scp) → 실행
-3. 도메인과 HTTPS (지금은 HTTP 만)
-4. GitHub Actions 자동 배포
-5. 지도 타일(OpenStreetMap) 이용 정책 확인
+1. 도메인과 HTTPS (지금은 HTTP 만)
+2. GitHub Actions 자동 배포
+3. 지도 타일(OpenStreetMap) 이용 정책 확인
