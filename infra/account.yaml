@@ -232,10 +232,22 @@ Resources:
     Properties:
       UsernameAttributes: [email]
       AutoVerifiedAttributes: [email]
+      UserPoolTier: ESSENTIALS  # 한글 로그인 화면(managed login)에 필요
+      VerificationMessageTemplate:  # 회원가입과 비밀번호 재설정에 함께 쓴다
+        DefaultEmailOption: CONFIRM_WITH_CODE
+        EmailSubject: "[골목체크] 인증 코드"
+        EmailMessage: "골목체크 인증 코드는 {####} 입니다. 요청한 적이 없다면 이 메일을 무시해 주세요."
 
   PoolDomain:
     Type: AWS::Cognito::UserPoolDomain
-    Properties: { Domain: !Ref DomainPrefix, UserPoolId: !Ref Pool }
+    Properties: { Domain: !Ref DomainPrefix, UserPoolId: !Ref Pool, ManagedLoginVersion: 2 }
+
+  LoginStyle:
+    Type: AWS::Cognito::ManagedLoginBranding
+    Properties:
+      UserPoolId: !Ref Pool
+      ClientId: !Ref Client
+      UseCognitoProvidedValues: true
 
   Client:
     Type: AWS::Cognito::UserPoolClient

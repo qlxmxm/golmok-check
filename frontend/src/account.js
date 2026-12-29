@@ -22,7 +22,7 @@ export async function login(config) {
   const challenge = base64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))))
   location.assign(`${config.loginUrl}/oauth2/authorize?${new URLSearchParams({
     response_type: 'code', client_id: config.clientId, redirect_uri: redirectUri(), scope: 'openid email',
-    code_challenge: challenge, code_challenge_method: 'S256',
+    code_challenge: challenge, code_challenge_method: 'S256', lang: 'ko',
   })}`)
 }
 
