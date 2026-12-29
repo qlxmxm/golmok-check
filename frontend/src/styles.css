@@ -200,3 +200,15 @@ form.screen { background: none; border: 0; border-radius: 0; }
 .skeleton { animation: pulse 1.2s ease-in-out infinite alternate; background: var(--surface); }
 @keyframes pulse { to { opacity: 0.45; } }
 @media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } }
+
+.result { display: flex; flex-direction: column; gap: 10px; scroll-margin-top: 60px; scroll-margin-bottom: 90px; }
+.result .screen { padding: 0; }
+.unfold { display: flex; flex-direction: column; gap: 10px; animation: unfold 0.35s ease-out; }
+@keyframes unfold { from { opacity: 0; transform: translateY(-12px); } }
+@media (prefers-reduced-motion: reduce) { .unfold { animation: none; } }
+.app .map-wrap .map { height: 260px; }
+.app .card.note { border-left: 3px solid var(--warning); padding: 14px 16px; margin: 0; }
+.app .hero { position: relative; }
+.hero .icon-button { position: absolute; top: 4px; right: 6px; }
+.hero > p:first-of-type { padding: 0 36px; }
+.app dl.card.tiles { grid-template-columns: repeat(3, 1fr); padding: 10px; }

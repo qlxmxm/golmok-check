@@ -1,5 +1,5 @@
 // 평가 조건을 주소(URL)에 담는다. 새로고침·뒤로 가기·공유가 그대로 동작한다.
-export const toPath = (request) => `/result?${new URLSearchParams(request)}`
+export const toPath = (request) => `/?${new URLSearchParams(request)}`
 
 export function fromSearch(params) {
   const industry = params.get('industry')

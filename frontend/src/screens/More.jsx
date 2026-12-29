@@ -15,7 +15,6 @@ export default function More({ account }) {
             </button>
           </div>
         )}
-        <Link className="card row" to="/overview"><span><b>위치로 업종 보기</b><small>한 위치의 업종별 상황</small></span>›</Link>
         <Link className="card row" to="/batch"><span><b>파일로 여러 곳</b><small>CSV·엑셀로 최대 50곳</small></span>›</Link>
         <div className="card">
           <b>데이터 안내</b>

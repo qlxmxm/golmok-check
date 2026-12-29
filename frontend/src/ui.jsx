@@ -1,4 +1,4 @@
-import { Component } from 'react'
+import { Component, useRef } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router'
 
 const ICONS = {
@@ -12,12 +12,14 @@ export const Icon = ({ name }) => <svg className="icon" viewBox="0 0 24 24" aria
 const TABS = [['/', 'search', '평가'], ['/map', 'map', '지도'], ['/saved', 'star', '저장'], ['/more', 'user', '내 정보']]
 
 export function TabBar() {
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
+  // 다른 탭에 다녀와도 보던 평가 결과로 돌아간다. 평가 탭에서 한 번 더 누르면 처음 화면이 된다
+  const last = useRef('')
+  if (pathname === '/') last.current = search
   return (
     <nav className="tabbar">
       {TABS.map(([to, icon, label]) => (
-        <NavLink key={to} to={to} end={to === '/'}
-          className={({ isActive }) => (isActive || (to === '/' && pathname === '/result') ? 'active' : '')}><Icon name={icon} />{label}</NavLink>
+        <NavLink key={to} to={to === '/' && pathname !== '/' ? `/${last.current}` : to} end={to === '/'}><Icon name={icon} />{label}</NavLink>
       ))}
     </nav>
   )

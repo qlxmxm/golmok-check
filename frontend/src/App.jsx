@@ -4,15 +4,12 @@ import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { getIndustries } from './api.js'
 import { useAccount } from './hooks.js'
 import { ErrorBoundary, Header, Skeleton, TabBar } from './ui.jsx'
-import { toPath } from './request.js'
 import Home from './screens/Home.jsx'
 import More from './screens/More.jsx'
 import SavedScreen from './screens/Saved.jsx'
 
 // 지도 라이브러리가 들어가는 화면은 처음 열 때 받는다
-const ResultScreen = lazy(() => import('./screens/ResultScreen.jsx'))
 const MapScreen = lazy(() => import('./screens/MapScreen.jsx'))
-const Overview = lazy(() => import('./Overview.jsx'))
 const Batch = lazy(() => import('./Batch.jsx'))
 
 export default function App() {
@@ -20,7 +17,7 @@ export default function App() {
   const account = useAccount()
   const client = useQueryClient()
   const navigate = useNavigate()
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
   const list = industries.data ?? []
 
   useEffect(() => { window.scrollTo(0, 0) }, [pathname])
@@ -40,7 +37,7 @@ export default function App() {
     return () => window.removeEventListener('golmok:expired', expired)
   }, [client])
 
-  // 업종별 보기와 파일 평가는 결과를 보고 돌아와도 남아 있도록 한 번 열면 숨기기만 한다
+  // 지도와 파일 평가는 다른 탭에 다녀와도 남아 있도록 한 번 열면 숨기기만 한다
   const keep = useVisited(pathname)
 
   return (
@@ -49,22 +46,17 @@ export default function App() {
       <ErrorBoundary key={pathname}>
         <Suspense fallback={<Skeleton />}>
           <Routes>
-            <Route path="/" element={<Home industries={list} />} />
-            <Route path="/result" element={<ResultScreen industries={list} account={account} />} />
-            <Route path="/map" element={<MapScreen industries={list} />} />
+            <Route path="/" element={<Home industries={list} account={account} />} />
+            <Route path="/result" element={<Navigate to={`/${search}`} replace />} />
+            <Route path="/map" element={null} />
             <Route path="/saved" element={<SavedScreen account={account} />} />
             <Route path="/more" element={<More account={account} />} />
-            <Route path="/overview" element={null} />
             <Route path="/batch" element={null} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
-          {keep.has('/overview') && (
-            <div hidden={pathname !== '/overview'}>
-              <Header title="위치로 업종 보기" back />
-              <div className="screen">
-                <Overview active={pathname === '/overview'}
-                  onDetail={(industry, place) => navigate(toPath({ industry, ...place }))} />
-              </div>
+          {keep.has('/map') && (
+            <div hidden={pathname !== '/map'}>
+              <MapScreen active={pathname === '/map'} industries={list} account={account} />
             </div>
           )}
           {keep.has('/batch') && (

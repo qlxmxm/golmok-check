@@ -1,37 +1,37 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Navigate, useSearchParams } from 'react-router'
-import { getAiGuide } from '../api.js'
-import { login } from '../account.js'
-import Compare from '../Compare.jsx'
-import { toItem, useEvaluation, useSaved, useSaveMutations } from '../hooks.js'
-import { addRecent, fromSearch, placeText, toPath } from '../request.js'
-import { AiAdvice, Checkpoints, Crowd, Diff, Grade, gradeInfo } from '../Result.jsx'
-import TradeArea from '../TradeArea.jsx'
-import { Header, Icon, Skeleton } from '../ui.jsx'
+import { getAiGuide } from './api.js'
+import { login } from './account.js'
+import Compare from './Compare.jsx'
+import { toItem, useEvaluation, useSaved, useSaveMutations } from './hooks.js'
+import { addRecent, placeText, toPath } from './request.js'
+import { AiAdvice, Checkpoints, Crowd, Diff, Grade, gradeInfo } from './Result.jsx'
+import TradeArea from './TradeArea.jsx'
+import { Icon, Skeleton } from './ui.jsx'
 
-export default function ResultScreen({ industries, account }) {
-  const [params] = useSearchParams()
-  const request = fromSearch(params)
+/** 평가 결과. 페이지를 옮기지 않고 고른 곳 바로 아래에 펼친다. summary 면 요약만 보여 준다 */
+export default function Evaluation({ request, industries, account, summary, onExpand }) {
   const result = useEvaluation(request)
-  if (!request) return <Navigate to="/" replace />
+  const top = useRef(null)
+  const key = toPath(request)
+  // 새 곳을 고르면 결과가 보이도록 부드럽게 내려간다
+  useEffect(() => {
+    const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    top.current.scrollIntoView({ block: summary ? 'nearest' : 'start', behavior: calm ? 'auto' : 'smooth' })
+  }, [key, summary, result.isSuccess])
   const data = result.data
-  const title = `${data?.location?.gu ?? ''} ${request.industry}`.trim()
   return (
-    <>
-      <Header title={title} back
-        action={data && data.status !== 'unidentified'
-          ? <Favorite key={toPath(request)} request={request} data={data} account={account} />
-          : null} />
+    <div className="result" ref={top} aria-live="polite">
       {result.isPending && <Skeleton />}
       {result.isError && (
-        <div className="screen">
-          <p className="note">{result.error.message}</p>
+        <>
+          <p className="card note">{result.error.message}</p>
           <button type="button" className="primary" onClick={() => result.refetch()}>다시 시도</button>
-        </div>
+        </>
       )}
-      {data && <Detail key={toPath(request)} data={data} request={request} industries={industries} account={account} />}
-    </>
+      {data && <Detail key={key} data={data} request={request} industries={industries} account={account}
+        summary={summary} onExpand={onExpand} />}
+    </div>
   )
 }
 
@@ -61,24 +61,25 @@ const Fold = ({ title, children, open }) => (
   </details>
 )
 
-function Detail({ data, request, industries, account }) {
+function Detail({ data, request, industries, account, summary, onExpand }) {
   // 결과를 먼저 보여 주고, AI 설명은 도착하면 바꿔 넣는다. 실패하면 기본 문장 그대로
   const ai = useQuery({ queryKey: ['guide', request], queryFn: () => getAiGuide(request),
-    enabled: data.status === 'graded', staleTime: Infinity, retry: false }).data?.ai
+    enabled: !summary && data.status === 'graded', staleTime: Infinity, retry: false }).data?.ai
   const { save } = useSaveMutations()
 
   // 본 곳은 이 기기에 남기고, 로그인한 사용자는 평가 기록에도 남긴다
   useEffect(() => {
-    if (data.status === 'unidentified') return
+    if (summary || data.status === 'unidentified') return
     addRecent(request, gradeInfo(data), data.location?.gu)
     if (account?.user) toItem('his', request, data.location?.gu, gradeInfo(data).label).then(save.mutate)
-  }, [data, account?.user])
+  }, [data, account?.user, summary])
 
   const reasonLines = data.guide?.reasons
   return (
-    <div className="screen" aria-live="polite">
+    <>
       <div className="card hero">
-        <p className="muted">{placeText(request, data.location && `${data.location.gu ?? ''} (${data.location.accuracy})`)}</p>
+        {data.status !== 'unidentified' && <Favorite request={request} data={data} account={account} />}
+        <p className="muted">{data.industry} · {placeText(request, data.location && `${data.location.gu ?? ''} (${data.location.accuracy})`)}</p>
         <Grade data={data} />
         {data.guide && data.status === 'graded' && (
           <p className="summary">{ai ? ai.summary : data.guide.summary}{ai && <span className="ai-tag">AI 요약</span>}</p>
@@ -86,6 +87,18 @@ function Detail({ data, request, industries, account }) {
         <p className="muted">데이터 기준일 {data.data_as_of}</p>
       </div>
 
+      {summary ? (
+        <>
+          {data.nearby && (
+            <dl className="card tiles">
+              <div><dt>영업 중</dt><dd>{data.nearby.open}</dd></div>
+              <div><dt>최근 1년 개업</dt><dd>{data.nearby.opened_1y}</dd></div>
+              <div><dt>최근 1년 폐업</dt><dd>{data.nearby.closed_1y}</dd></div>
+            </dl>
+          )}
+          <button type="button" className="primary" aria-expanded="false" onClick={onExpand}>자세히 보기 ⌄</button>
+        </>
+      ) : <div className="unfold">
       {data.notes.map((n) => <p className="card note" key={n}>{n}</p>)}
 
       {data.reasons.map((r, i) => (
@@ -146,6 +159,7 @@ function Detail({ data, request, industries, account }) {
       )}
       <p className="muted">{data.disclaimer}</p>
       <p className="muted">출처: 서울 열린데이터광장 인허가·상권분석 정보</p>
-    </div>
+      </div>}
+    </>
   )
 }
