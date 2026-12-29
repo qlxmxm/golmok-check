@@ -9,5 +9,6 @@
 !frontend/index.html
 !frontend/vite.config.js
 !frontend/src/**
+!frontend/public/**
 !deploy/nginx.conf
 **/__pycache__
