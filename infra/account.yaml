@@ -24,6 +24,10 @@ Parameters:
   GitHubRepo:
     Type: String
     Default: qlxmxm/golmok-check
+  GitHubRepoWithIds:
+    Type: String
+    Default: qlxmxm@323110731/golmok-check@1509751138
+    Description: owner@ownerId/repo@repoId (repositories created after 2026-07-15 sign in with this form)
   CreateOidcProvider:
     Type: String
     Default: "true"
@@ -362,7 +366,9 @@ Resources:
             Condition:
               StringEquals:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
-                token.actions.githubusercontent.com:sub: !Sub "repo:${GitHubRepo}:ref:refs/heads/main"
+                token.actions.githubusercontent.com:sub:
+                  - !Sub "repo:${GitHubRepo}:ref:refs/heads/main"
+                  - !Sub "repo:${GitHubRepoWithIds}:ref:refs/heads/main"
       Policies:
         - PolicyName: front
           PolicyDocument:
