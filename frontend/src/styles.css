@@ -47,8 +47,12 @@ button:disabled { opacity: 0.45; cursor: default; }
 .bar.higher { left: 50%; border-radius: 0 4px 4px 0; }
 .bar.lower { right: 50%; border-radius: 4px 0 0 4px; }
 .crowd { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: 0.75rem; color: var(--ink-2); }
-.crowd-track { flex: 1; height: 12px; border-radius: 4px; background: var(--line, #e6e6e1); overflow: hidden; }
-.crowd-track i { display: block; height: 100%; background: var(--ink-2); }
+/* 체력 바처럼 10칸으로 나눈다 (한 칸 10%) */
+.crowd-track { position: relative; flex: 1; height: 16px; border: 2px solid #000; background: #e6e6e1; }
+.crowd-track i { display: block; height: 100%; background: #000; }
+.crowd-track::after { content: ""; position: absolute; inset: 0;
+  background: repeating-linear-gradient(to right, transparent 0 calc(10% - 2px), #fff calc(10% - 2px) 10%);
+  clip-path: inset(0 2px 0 0); }  /* 맨 끝에는 구분선을 두지 않는다 */
 .how { padding-left: 18px; }
 .map-label { padding: 1px 5px; font-size: 0.75rem; font-weight: 600; }
 .compare.more { color: var(--higher); }
