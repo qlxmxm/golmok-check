@@ -130,3 +130,10 @@ summary { cursor: pointer; margin-top: 12px; }
 .combo [role="option"][aria-selected="true"] { background: var(--line); }
 
 .ai-tag { margin-left: 6px; padding: 1px 6px; border: 1px solid #999; border-radius: 4px; font-size: 12px; font-weight: normal; vertical-align: middle; }
+.login { width: auto; padding: 6px 14px; }
+.favorite { grid-column: 1 / -1; justify-self: start; width: auto; }
+.saved { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
+.saved th, .saved td { text-align: left; border-bottom: 1px solid var(--line); padding: 8px 6px; }
+.saved .actions { white-space: nowrap; }
+.saved .actions button { width: auto; padding: 4px 10px; margin-right: 4px; }
+.card:has(.saved) { overflow-x: auto; }

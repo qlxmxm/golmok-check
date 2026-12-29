@@ -1,0 +1,385 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: golmok-check (S3 front end, CloudFront, Route 53, Cognito login, API Gateway, Lambda, DynamoDB, GitHub deploy role)
+
+Parameters:
+  Ec2DnsName:
+    Type: String
+    Description: EC2 public DNS name (use an Elastic IP so it does not change)
+  DomainPrefix:
+    Type: String
+    Description: Cognito login page prefix, unique in the region
+    AllowedPattern: "[a-z0-9-]{3,40}"
+  DomainName:
+    Type: String
+    Default: ""
+    Description: Optional own domain, e.g. example.com
+  HostedZoneId:
+    Type: String
+    Default: ""
+    Description: Route 53 hosted zone id of DomainName
+  CertificateArn:
+    Type: String
+    Default: ""
+    Description: ACM certificate for DomainName, issued in us-east-1
+  GitHubRepo:
+    Type: String
+    Default: qlxmxm/golmok-check
+  CreateOidcProvider:
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+    Description: Set false if this account already has the GitHub OIDC provider
+
+Conditions:
+  OwnDomain: !Not [!Equals [!Ref DomainName, ""]]
+  NewOidc: !Equals [!Ref CreateOidcProvider, "true"]
+
+Rules:
+  DomainNeedsZoneAndCertificate:
+    RuleCondition: !Not [!Equals [!Ref DomainName, ""]]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref HostedZoneId, ""]]
+        AssertDescription: HostedZoneId is required with DomainName
+      - Assert: !Not [!Equals [!Ref CertificateArn, ""]]
+        AssertDescription: CertificateArn is required with DomainName
+
+Resources:
+  Table:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: user, AttributeType: S }
+        - { AttributeName: sort, AttributeType: S }
+      KeySchema:
+        - { AttributeName: user, KeyType: HASH }
+        - { AttributeName: sort, KeyType: RANGE }
+
+  Role:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - { Effect: Allow, Principal: { Service: lambda.amazonaws.com }, Action: "sts:AssumeRole" }
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: items
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ["dynamodb:Query", "dynamodb:PutItem", "dynamodb:DeleteItem"]
+                Resource: !GetAtt Table.Arn
+
+  Function:
+    Type: AWS::Lambda::Function
+    Properties:
+      Runtime: python3.12
+      Handler: index.handler
+      Timeout: 10
+      Role: !GetAtt Role.Arn
+      Environment:
+        Variables:
+          TABLE: !Ref Table
+          CLIENT_ID: !Ref Client
+          LOGIN_URL: !Sub "https://${DomainPrefix}.auth.${AWS::Region}.amazoncognito.com"
+      Code:
+        ZipFile: |
+          import json, os, re, time
+
+          KINDS = ("fav", "his")
+          ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
+          table = None
+
+          def db():
+              global table
+              if table is None:
+                  import boto3
+                  table = boto3.resource("dynamodb").Table(os.environ["TABLE"])
+              return table
+
+          def reply(status, body):
+              return {"statusCode": status, "headers": {"Content-Type": "application/json", "Cache-Control": "no-store"},
+                      "body": json.dumps(body, ensure_ascii=False)}
+
+          def clean(data):
+              """Keep only known fields with bounded sizes. Raise ValueError otherwise."""
+              kind, item_id, industry = data.get("kind"), data.get("id"), data.get("industry")
+              place = data.get("place")
+              if kind not in KINDS or not isinstance(item_id, str) or not ID.fullmatch(item_id):
+                  raise ValueError("kind/id")
+              if not isinstance(industry, str) or not 0 < len(industry) <= 30 or not isinstance(place, dict):
+                  raise ValueError("industry/place")
+              if isinstance(place.get("address"), str) and 0 < len(place["address"]) <= 200:
+                  place = {"address": place["address"]}
+              else:
+                  lat, lon = float(place["lat"]), float(place["lon"])
+                  if not (33 < lat < 39 and 124 < lon < 132):
+                      raise ValueError("place")
+                  place = {"lat": str(lat), "lon": str(lon)}
+              out = {"kind": kind, "id": item_id, "industry": industry, "place": place}
+              for name, limit in (("label", 200), ("grade", 20), ("memo", 500)):
+                  value = data.get(name, "")
+                  if not isinstance(value, str) or len(value) > limit:
+                      raise ValueError(name)
+                  out[name] = value
+              return out
+
+          def handler(event, context):
+              route = event["routeKey"]
+              if route == "GET /account/config":
+                  return reply(200, {"clientId": os.environ["CLIENT_ID"], "loginUrl": os.environ["LOGIN_URL"]})
+              # the user id comes only from the token that API Gateway verified
+              user = event["requestContext"]["authorizer"]["jwt"]["claims"]["sub"]
+              if route == "GET /account/items":
+                  query = {"KeyConditionExpression": "#u = :u", "ExpressionAttributeNames": {"#u": "user"},
+                           "ExpressionAttributeValues": {":u": user}}
+                  rows = []
+                  while True:
+                      page = db().query(**query)
+                      rows += page["Items"]
+                      if "LastEvaluatedKey" not in page:
+                          break
+                      query["ExclusiveStartKey"] = page["LastEvaluatedKey"]
+                  # the sort key is a hash, so order by time here
+                  rows.sort(key=lambda r: r["at"], reverse=True)
+                  items = []
+                  for kind, limit in (("fav", 100), ("his", 50)):
+                      found = [r for r in rows if r["kind"] == kind][:limit]
+                      items += [{k: int(v) if k == "at" else v for k, v in r.items() if k not in ("user", "sort")}
+                                for r in found]
+                  return reply(200, {"items": items})
+              if route == "PUT /account/items":
+                  try:
+                      item = clean(json.loads(event.get("body") or "{}"))
+                  except (ValueError, KeyError, TypeError, AttributeError):
+                      return reply(400, {"detail": "bad request"})
+                  item["at"] = int(time.time())
+                  db().put_item(Item={"user": user, "sort": item["kind"] + "#" + item["id"], **item})
+                  return reply(200, item)
+              if route == "DELETE /account/items/{kind}/{id}":
+                  p = event["pathParameters"]
+                  if p["kind"] not in KINDS or not ID.fullmatch(p["id"]):
+                      return reply(400, {"detail": "bad request"})
+                  db().delete_item(Key={"user": user, "sort": p["kind"] + "#" + p["id"]})
+                  return reply(200, {})
+              return reply(404, {"detail": "not found"})
+
+  Api:
+    Type: AWS::ApiGatewayV2::Api
+    Properties: { Name: golmok-account, ProtocolType: HTTP }
+
+  Stage:
+    Type: AWS::ApiGatewayV2::Stage
+    Properties:
+      ApiId: !Ref Api
+      StageName: "$default"
+      AutoDeploy: true
+      DefaultRouteSettings: { ThrottlingRateLimit: 10, ThrottlingBurstLimit: 20 }
+
+  Integration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref Api
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !GetAtt Function.Arn
+      PayloadFormatVersion: "2.0"
+
+  Invoke:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref Function
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*"
+
+  Authorizer:
+    Type: AWS::ApiGatewayV2::Authorizer
+    Properties:
+      ApiId: !Ref Api
+      Name: cognito
+      AuthorizerType: JWT
+      IdentitySource: ["$request.header.Authorization"]
+      JwtConfiguration:
+        Audience: [!Ref Client]
+        Issuer: !Sub "https://cognito-idp.${AWS::Region}.amazonaws.com/${Pool}"
+
+  ConfigRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties: { ApiId: !Ref Api, RouteKey: "GET /account/config", Target: !Sub "integrations/${Integration}" }
+  ListRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties: { ApiId: !Ref Api, RouteKey: "GET /account/items", Target: !Sub "integrations/${Integration}", AuthorizationType: JWT, AuthorizerId: !Ref Authorizer }
+  PutRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties: { ApiId: !Ref Api, RouteKey: "PUT /account/items", Target: !Sub "integrations/${Integration}", AuthorizationType: JWT, AuthorizerId: !Ref Authorizer }
+  DeleteRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties: { ApiId: !Ref Api, RouteKey: "DELETE /account/items/{kind}/{id}", Target: !Sub "integrations/${Integration}", AuthorizationType: JWT, AuthorizerId: !Ref Authorizer }
+
+  Pool:
+    Type: AWS::Cognito::UserPool
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      UsernameAttributes: [email]
+      AutoVerifiedAttributes: [email]
+
+  PoolDomain:
+    Type: AWS::Cognito::UserPoolDomain
+    Properties: { Domain: !Ref DomainPrefix, UserPoolId: !Ref Pool }
+
+  Client:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref Pool
+      GenerateSecret: false
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows: [code]
+      AllowedOAuthScopes: [openid, email]
+      SupportedIdentityProviders: [COGNITO]
+      CallbackURLs: [!If [OwnDomain, !Sub "https://${DomainName}/", !Sub "https://${Site.DomainName}/"]]
+      LogoutURLs: [!If [OwnDomain, !Sub "https://${DomainName}/", !Sub "https://${Site.DomainName}/"]]
+      PreventUserExistenceErrors: ENABLED
+
+  Bucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+  BucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref Bucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: cloudfront.amazonaws.com }
+            Action: s3:GetObject
+            Resource: !Sub "${Bucket.Arn}/*"
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub "arn:aws:cloudfront::${AWS::AccountId}:distribution/${Site}"
+
+  AccessControl:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub "${AWS::StackName}-s3"
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  Site:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: golmok-check
+        DefaultRootObject: index.html
+        Aliases: !If [OwnDomain, [!Ref DomainName], !Ref "AWS::NoValue"]
+        ViewerCertificate: !If
+          - OwnDomain
+          - { AcmCertificateArn: !Ref CertificateArn, SslSupportMethod: sni-only, MinimumProtocolVersion: TLSv1.2_2021 }
+          - { CloudFrontDefaultCertificate: true }
+        Origins:
+          - Id: front
+            DomainName: !GetAtt Bucket.RegionalDomainName
+            OriginAccessControlId: !GetAtt AccessControl.Id
+            S3OriginConfig: { OriginAccessIdentity: "" }
+          - Id: ec2
+            DomainName: !Ref Ec2DnsName
+            CustomOriginConfig: { OriginProtocolPolicy: http-only }
+          - Id: account
+            DomainName: !Sub "${Api}.execute-api.${AWS::Region}.amazonaws.com"
+            CustomOriginConfig: { OriginProtocolPolicy: https-only }
+        DefaultCacheBehavior:
+          TargetOriginId: front
+          ViewerProtocolPolicy: redirect-to-https
+          Compress: true
+          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6  # CachingOptimized
+        CacheBehaviors:
+          - PathPattern: /api/*
+            TargetOriginId: ec2
+            ViewerProtocolPolicy: https-only
+            AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad  # CachingDisabled
+            OriginRequestPolicyId: 216adef6-5c7f-47e4-b989-5492eafa07d3  # AllViewer
+          - PathPattern: /account/*
+            TargetOriginId: account
+            ViewerProtocolPolicy: https-only
+            AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+            OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac  # AllViewerExceptHostHeader
+
+  RecordA:
+    Type: AWS::Route53::RecordSet
+    Condition: OwnDomain
+    Properties:
+      HostedZoneId: !Ref HostedZoneId
+      Name: !Ref DomainName
+      Type: A
+      AliasTarget: { DNSName: !GetAtt Site.DomainName, HostedZoneId: Z2FDTNDATAQYW2 }
+
+  RecordAAAA:
+    Type: AWS::Route53::RecordSet
+    Condition: OwnDomain
+    Properties:
+      HostedZoneId: !Ref HostedZoneId
+      Name: !Ref DomainName
+      Type: AAAA
+      AliasTarget: { DNSName: !GetAtt Site.DomainName, HostedZoneId: Z2FDTNDATAQYW2 }
+
+  GitHubOidc:
+    Type: AWS::IAM::OIDCProvider
+    Condition: NewOidc
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+
+  DeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !If
+                - NewOidc
+                - !Ref GitHubOidc
+                - !Sub "arn:aws:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com"
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Sub "repo:${GitHubRepo}:ref:refs/heads/main"
+      Policies:
+        - PolicyName: front
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - { Effect: Allow, Action: "s3:ListBucket", Resource: !GetAtt Bucket.Arn }
+              - { Effect: Allow, Action: ["s3:PutObject", "s3:DeleteObject"], Resource: !Sub "${Bucket.Arn}/*" }
+              - Effect: Allow
+                Action: cloudfront:CreateInvalidation
+                Resource: !Sub "arn:aws:cloudfront::${AWS::AccountId}:distribution/${Site}"
+
+Outputs:
+  SiteUrl:
+    Value: !If [OwnDomain, !Sub "https://${DomainName}/", !Sub "https://${Site.DomainName}/"]
+  FrontBucket:
+    Value: !Ref Bucket
+  DistributionId:
+    Value: !Ref Site
+  DeployRoleArn:
+    Value: !GetAtt DeployRole.Arn
