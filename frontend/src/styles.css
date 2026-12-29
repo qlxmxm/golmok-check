@@ -41,11 +41,14 @@ button:disabled { opacity: 0.45; cursor: default; }
 .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; }
 .swatch.lower, .bar.lower { background: var(--lower); }
 .swatch.higher, .bar.higher { background: var(--higher); }
-.axis { position: relative; height: 12px; margin: 6px 0; }
-.axis::after { content: ""; position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: var(--ink-2); }
+/* 가운데가 기준인 체력 바. 양쪽 5칸씩 */
+.axis { position: relative; height: 16px; margin: 6px 0; border: 2px solid #000; background: #e6e6e1; }
+.axis::before { content: ""; position: absolute; inset: 0; z-index: 1; clip-path: inset(0 2px 0 0);
+  background: repeating-linear-gradient(to right, transparent 0 calc(10% - 2px), #fff calc(10% - 2px) 10%); }
+.axis::after { content: ""; position: absolute; z-index: 2; top: -5px; bottom: -5px; left: calc(50% - 2px); width: 4px; background: #000; }
 .bar { position: absolute; top: 0; bottom: 0; }
-.bar.higher { left: 50%; border-radius: 0 4px 4px 0; }
-.bar.lower { right: 50%; border-radius: 4px 0 0 4px; }
+.bar.higher { left: 50%; }
+.bar.lower { right: 50%; }
 .crowd { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: 0.75rem; color: var(--ink-2); }
 /* 체력 바처럼 10칸으로 나눈다 (한 칸 10%) */
 .crowd-track { position: relative; flex: 1; height: 16px; border: 2px solid #000; background: #e6e6e1; }
