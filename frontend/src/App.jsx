@@ -1,146 +1,87 @@
-import { useEffect, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { evaluate, getIndustries, getNearbyAddress } from './api.js'
-import { finishLogin, getConfig, itemId, login, logout, saveItem, signedIn } from './account.js'
-import Batch from './Batch.jsx'
-import Compare from './Compare.jsx'
-import Heatmap from './Heatmap.jsx'
-import IndustrySelect from './IndustrySelect.jsx'
-import MapPicker from './MapPicker.jsx'
-import Overview from './Overview.jsx'
-import Result, { gradeInfo } from './Result.jsx'
-import Saved from './Saved.jsx'
+import { lazy, Suspense, useEffect } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router'
+import { getIndustries } from './api.js'
+import { useAccount } from './hooks.js'
+import { ErrorBoundary, Header, Skeleton, TabBar } from './ui.jsx'
+import { toPath } from './request.js'
+import Home from './screens/Home.jsx'
+import More from './screens/More.jsx'
+import SavedScreen from './screens/Saved.jsx'
+
+// 지도 라이브러리가 들어가는 화면은 처음 열 때 받는다
+const ResultScreen = lazy(() => import('./screens/ResultScreen.jsx'))
+const MapScreen = lazy(() => import('./screens/MapScreen.jsx'))
+const Overview = lazy(() => import('./Overview.jsx'))
+const Batch = lazy(() => import('./Batch.jsx'))
 
 export default function App() {
   const industries = useQuery({ queryKey: ['industries'], queryFn: getIndustries, staleTime: Infinity })
-  // 계정 기능이 설정된 주소에서만 로그인 버튼이 보인다
-  const account = useQuery({ queryKey: ['account'], staleTime: Infinity, queryFn: async () => {
-    const config = await getConfig()
-    if (config) await finishLogin(config)
-    return { config, user: !!config && signedIn() }
-  } }).data
-  const user = account?.user
+  const account = useAccount()
   const client = useQueryClient()
-  // 로그인이 만료되면 버튼과 탭을 로그아웃 상태로 되돌린다
+  const navigate = useNavigate()
+  const { pathname } = useLocation()
+  const list = industries.data ?? []
+
+  useEffect(() => { window.scrollTo(0, 0) }, [pathname])
+
+  // 로그인 화면에 다녀오면 보던 화면으로 돌려보낸다
   useEffect(() => {
-    const expired = () => { client.invalidateQueries({ queryKey: ['account'] }); setTab('single') }
+    if (!account) return
+    const back = sessionStorage.getItem('golmok.return')
+    sessionStorage.removeItem('golmok.return')
+    if (back && account.user) navigate(back, { replace: true })
+  }, [account, navigate])
+
+  // 로그인이 만료되면 로그아웃 상태로 되돌린다
+  useEffect(() => {
+    const expired = () => { client.removeQueries({ queryKey: ['saved'] }); client.invalidateQueries({ queryKey: ['account'] }) }
     window.addEventListener('golmok:expired', expired)
     return () => window.removeEventListener('golmok:expired', expired)
   }, [client])
-  const remember = useMutation({
-    mutationFn: async ({ kind, request, data }) => {
-      const { industry, address, lat, lon } = request
-      const place = address ? { address } : { lat, lon }
-      return saveItem({ kind, id: await itemId(industry, place), industry, place,
-        label: address ?? data.location?.gu ?? '', grade: gradeInfo(data).label, memo: '' })
-    },
-    onSuccess: () => client.invalidateQueries({ queryKey: ['saved'] }),
-  })
-  const result = useMutation({ mutationFn: evaluate })
-  // 로그인한 사용자의 평가는 기록에 남긴다
-  useEffect(() => {
-    if (user && result.data && result.data.status !== 'unidentified') {
-      remember.mutate({ kind: 'his', request: result.variables, data: result.data })
-    }
-  }, [result.data])
-  const [industry, setIndustry] = useState('커피-음료')
-  const [address, setAddress] = useState('')
-  const [point, setPoint] = useState(null)
-  const [tab, setTab] = useState('single')
-  // 지도에서 누른 곳의 근처 지번주소. 확인용이며 평가는 누른 좌표로 한다
-  const near = useQuery({ queryKey: ['address', point], queryFn: () => getNearbyAddress(point), enabled: !!point })
-  const found = point ? near.data : null
 
-  // 입력이 바뀌면 이전 결과는 지운다 (다른 조건의 결과로 읽히지 않게)
-  const change = (setter) => (value) => { setter(value); result.reset() }
-
-  const submit = (e) => {
-    e.preventDefault()
-    result.mutate({
-      industry,
-      ...(point ?? { address: address.trim() }),
-    })
-  }
-
-  // 지도의 칸이나 업종별 표에서 넘어오면 그 위치를 바로 평가한다. place 는 {lat, lon} 또는 {address}
-  const openDetail = (name, place) => {
-    setIndustry(name)
-    setPoint(place.address ? null : place)
-    setAddress(place.address ?? '')
-    setTab('single')
-    result.mutate({ industry: name, ...place })
-  }
+  // 업종별 보기와 파일 평가는 결과를 보고 돌아와도 남아 있도록 한 번 열면 숨기기만 한다
+  const keep = useVisited(pathname)
 
   return (
-    <main>
-      <header>
-        <h1>골목체크</h1>
-        <p className="muted">서울에서 가게를 열기 전에, 비슷한 점포들의 폐업 이력을 참고해 보세요.</p>
-        {account?.config && (
-          <button type="button" className="login" onClick={() => (user ? logout : login)(account.config)}>
-            {user ? '로그아웃' : '로그인'}
-          </button>
-        )}
-      </header>
-      <nav className="tabs">
-        {[['single', '한 곳 평가'], ['overview', '위치로 업종 보기'], ['batch', '파일로 여러 곳'], ['heat', '지도로 보기'], ...(user ? [['saved', '내 기록']] : [])].map(([key, label]) => (
-          <button key={key} type="button" aria-pressed={tab === key} onClick={() => setTab(key)}>{label}</button>
-        ))}
-      </nav>
-      {/* 탭을 오가도 입력과 결과가 남도록 숨기기만 한다 */}
-      <div hidden={tab !== 'batch'}>
-        <Batch industries={industries.data ?? []} />
-      </div>
-      {tab === 'saved' && <Saved onOpen={openDetail} />}
-      {tab === 'heat' && <Heatmap industries={industries.data ?? []} onPick={openDetail} />}
-      <div hidden={tab !== 'overview'}>
-        <Overview active={tab === 'overview'} onDetail={openDetail} />
-      </div>
-      {tab === 'single' && (
-        <div className="layout">
-          <form onSubmit={submit}>
-            <label>
-              업종
-              <IndustrySelect list={industries.data ?? []} value={industry} onChange={change(setIndustry)} />
-            </label>
-            <label>
-              주소 (지번 또는 도로명)
-              <input
-                value={point ? (found?.address ?? '') : address}
-                placeholder="예: 성동구 성수동2가 302-4"
-                onChange={(e) => { change(setAddress)(e.target.value); setPoint(null) }}
-              />
-            </label>
-            <p className="muted">
-              {!point ? '주소를 쓰거나 지도를 눌러 위치를 고르세요.'
-                : found?.address ? `누른 곳의 근처 주소예요 (약 ${found.distance_m}m). 평가는 누른 위치로 해요.`
-                : found ? '지도에서 고른 위치로 평가해요. 가까운 곳에 확인되는 주소가 없어요.'
-                : '지도에서 고른 위치로 평가해요.'}
-            </p>
-            <button disabled={result.isPending || (!point && !address.trim())}>
-              {result.isPending ? '확인하는 중…' : '평가하기'}
-            </button>
-            {industries.isError && <p className="note">서버에 연결하지 못했어요.</p>}
-            {result.isError && <p className="note">{result.error.message}</p>}
-          </form>
-          <MapPicker
-            point={point}
-            center={result.data?.location}
-            onPick={(p) => { change(setPoint)(p); setAddress('') }}
-          />
-          {user && result.data && result.data.status !== 'unidentified' && (
-            <button type="button" className="favorite" disabled={remember.isPending}
-              onClick={() => remember.mutate({ kind: 'fav', request: result.variables, data: result.data })}>
-              {remember.variables?.kind === 'fav' && remember.isSuccess ? '★ 저장했어요' : '☆ 즐겨찾기에 추가'}
-            </button>
+    <div className="app">
+      {industries.isError && <p className="note banner">서버에 연결하지 못했어요. 잠시 뒤에 다시 시도해 주세요.</p>}
+      <ErrorBoundary key={pathname}>
+        <Suspense fallback={<Skeleton />}>
+          <Routes>
+            <Route path="/" element={<Home industries={list} />} />
+            <Route path="/result" element={<ResultScreen industries={list} account={account} />} />
+            <Route path="/map" element={<MapScreen industries={list} />} />
+            <Route path="/saved" element={<SavedScreen account={account} />} />
+            <Route path="/more" element={<More account={account} />} />
+            <Route path="/overview" element={null} />
+            <Route path="/batch" element={null} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+          {keep.has('/overview') && (
+            <div hidden={pathname !== '/overview'}>
+              <Header title="위치로 업종 보기" back />
+              <div className="screen">
+                <Overview active={pathname === '/overview'}
+                  onDetail={(industry, place) => navigate(toPath({ industry, ...place }))} />
+              </div>
+            </div>
           )}
-          {result.data && <Result data={result.data} request={result.variables} />}
-          {result.data && !['unidentified', 'mall'].includes(result.data.status) && (
-            <Compare key={result.submittedAt} industries={industries.data ?? []}
-              base={result.variables} data={result.data} />
+          {keep.has('/batch') && (
+            <div hidden={pathname !== '/batch'}>
+              <Header title="파일로 여러 곳" back />
+              <div className="screen"><Batch industries={list} /></div>
+            </div>
           )}
-        </div>
-      )}
-    </main>
+        </Suspense>
+      </ErrorBoundary>
+      <TabBar />
+    </div>
   )
+}
+
+const visited = new Set()
+function useVisited(pathname) {
+  visited.add(pathname)
+  return visited
 }

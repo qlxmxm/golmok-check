@@ -19,6 +19,7 @@ const redirectUri = () => `${location.origin}/`
 export async function login(config) {
   const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)))
   sessionStorage.setItem(VERIFIER, verifier)
+  sessionStorage.setItem('golmok.return', location.hash.slice(1))
   const challenge = base64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))))
   location.assign(`${config.loginUrl}/oauth2/authorize?${new URLSearchParams({
     response_type: 'code', client_id: config.clientId, redirect_uri: redirectUri(), scope: 'openid email',
