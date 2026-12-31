@@ -37,23 +37,6 @@ deploy/     Nginx 설정
 docs/       데이터·모델 보고서, 배포 안내
 ```
 
-## 실행
-
-원본 데이터와 모델 파일은 저장소에 없습니다. [배포 안내](docs/deploy.md)의 "데이터 준비" 순서로 만든 뒤 실행합니다.
-
-```
-docker compose up -d --build     # http://localhost:8080
-```
-
-## 테스트
-
-```
-python -m pytest pipeline -q
-cd backend && python -m pytest -q
-```
-
-백엔드 테스트는 `models/`의 파일이 있어야 합니다.
-
 ## 데이터 출처
 
 [서울 열린데이터광장](https://data.seoul.go.kr)의 인허가 정보와 상권분석서비스(점포-상권, 영역-상권).
